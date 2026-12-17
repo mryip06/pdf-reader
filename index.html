@@ -3,23 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>PDF Viewer - Hand Tool, Sliding & Split View</title>
-    <!-- Tailwind CSS for clean, responsive UI styling -->
+    <title>PDF Viewer — Hand Tool, 2-Page Slide & Split View</title>
+    <!-- Tailwind CSS for responsive layout and utility styling -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Font: Inter -->
+    <!-- Inter font family -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <!-- PDF.js library from CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
-        /* Apply Inter font globally and disable overscroll bounce */
+        /* Base typography and prevent rubber-band bounce */
         html, body {
             font-family: 'Inter', sans-serif;
             overscroll-behavior: none;
         }
 
-        /* Custom subtle dark scrollbars for the PDF viewports */
+        /* Custom subtle dark scrollbars for PDF panes */
         .pdf-pane::-webkit-scrollbar {
             width: 10px;
             height: 10px;
@@ -29,14 +27,14 @@
         }
         .pdf-pane::-webkit-scrollbar-thumb {
             background: #334155;
-            border-radius: 5px;
+            border-radius: 6px;
             border: 2px solid #0f172a;
         }
         .pdf-pane::-webkit-scrollbar-thumb:hover {
             background: #475569;
         }
 
-        /* Cursor states for the Hand Tool */
+        /* Hand tool cursor states */
         .cursor-hand-idle {
             cursor: grab;
         }
@@ -47,26 +45,26 @@
             cursor: default;
         }
 
-        /* Prevent accidental text/image selection while panning */
+        /* Prevent accidental text selection while dragging/panning */
         .pan-no-select {
             user-select: none;
             -webkit-user-select: none;
         }
 
-        /* Prevent default touch scrolling inside panes when Hand Tool is active */
+        /* Disable native touch scrolling when Hand Tool is active */
         .touch-pan-disabled {
             touch-action: none;
         }
 
-        /* Active pane indicator */
+        /* Active vs inactive split pane borders */
         .pane-active {
-            box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.75);
+            box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.8);
         }
         .pane-inactive {
-            box-shadow: inset 0 0 0 1px rgba(51, 65, 85, 0.6);
+            box-shadow: inset 0 0 0 1px rgba(51, 65, 85, 0.65);
         }
 
-        /* Split view divider styling */
+        /* Draggable split divider cursors */
         .splitter-h {
             height: 8px;
             cursor: row-resize;
@@ -78,7 +76,7 @@
             touch-action: none;
         }
 
-        /* Remove number input spinner arrows */
+        /* Hide spin buttons on numeric page input */
         input[type="number"]::-webkit-inner-spin-button,
         input[type="number"]::-webkit-outer-spin-button {
             -webkit-appearance: none;
@@ -91,10 +89,9 @@
 </head>
 <body class="bg-slate-950 text-slate-100 h-screen w-screen flex flex-col overflow-hidden">
 
-    <!-- Top Navigation & Toolbar -->
+    <!-- Top Toolbar -->
     <header class="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shrink-0 shadow-md">
-        
-        <!-- Left Section: Branding & Open PDF -->
+        <!-- Brand & File Picker -->
         <div class="flex items-center gap-2.5">
             <div class="flex items-center gap-1.5 text-indigo-400 font-semibold tracking-tight text-sm">
                 <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -105,8 +102,7 @@
 
             <div class="h-5 w-px bg-slate-700 hidden sm:block"></div>
 
-            <!-- Hidden file input triggered by the Open PDF button -->
-            <input type="file" id="file-input" accept="application/pdf" class="hidden">
+            <input type="file" id="file-input" accept="application/pdf,.pdf" class="hidden">
             <button id="open-btn" type="button" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition shadow-sm cursor-pointer">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
@@ -114,31 +110,31 @@
                 <span>Open PDF</span>
             </button>
 
-            <span id="file-name" class="hidden lg:inline-block text-xs text-slate-400 truncate max-w-[160px]" title=""></span>
+            <span id="file-name" class="hidden lg:inline-block text-xs text-slate-400 truncate max-w-[180px]" title=""></span>
         </div>
 
-        <!-- Center Section: Page Navigation (Editable Input) -->
+        <!-- Page Navigation -->
         <div class="flex items-center gap-1 bg-slate-800/80 border border-slate-700/80 rounded-lg p-1">
-            <button id="prev-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Previous Page / Pair">
+            <button id="prev-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Previous Page / Slide">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path>
                 </svg>
             </button>
 
             <div class="flex items-center gap-1 px-1.5 text-xs font-medium text-slate-200">
-                <input id="page-input" type="number" min="1" value="1" disabled class="w-11 bg-slate-900/90 border border-slate-700 rounded px-1.5 py-0.5 text-center text-xs text-slate-100 focus:outline-none focus:border-indigo-500 disabled:opacity-40">
+                <input id="page-input" type="number" min="1" value="1" disabled class="w-12 bg-slate-900/90 border border-slate-700 rounded px-1.5 py-0.5 text-center text-xs text-slate-100 focus:outline-none focus:border-indigo-500 disabled:opacity-40">
                 <span class="text-slate-500">/</span>
                 <span id="page-count" class="text-slate-400 min-w-[18px] text-center">-</span>
             </div>
 
-            <button id="next-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Next Page / Pair">
+            <button id="next-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Next Page / Slide">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
                 </svg>
             </button>
         </div>
 
-        <!-- Right Section: Zoom, View Mode, Split View & Hand Tool -->
+        <!-- Zoom, View Modes, Split View & Hand Tool -->
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <!-- Zoom Controls -->
             <div class="flex items-center gap-0.5 bg-slate-800/80 border border-slate-700/80 rounded-lg p-1">
@@ -155,15 +151,15 @@
                 </button>
             </div>
 
-            <!-- View Mode Toggle: Single Continuous vs 2-Page Sliding -->
+            <!-- Single Page vs 2-Page Sliding View Toggle -->
             <div class="flex items-center bg-slate-800/80 border border-slate-700/80 rounded-lg p-0.5 text-xs">
-                <button id="mode-single-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="Single Page (Continuous Scroll)">
+                <button id="mode-single-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="Continuous Single Page View">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <rect x="6" y="3" width="12" height="18" rx="2"></rect>
                     </svg>
                     <span class="hidden md:inline">Single</span>
                 </button>
-                <button id="mode-sliding-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition text-slate-400 hover:text-slate-200 border border-transparent disabled:opacity-40 cursor-pointer" title="2-Page Sliding View (Continuous: [1|2] → [2|3])">
+                <button id="mode-sliding-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition text-slate-400 hover:text-slate-200 border border-transparent disabled:opacity-40 cursor-pointer" title="Continuous 2-Page Sliding View ([1|2] → [2|3])">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <rect x="2.5" y="4" width="8.5" height="16" rx="1.5"></rect>
                         <rect x="13" y="4" width="8.5" height="16" rx="1.5"></rect>
@@ -172,9 +168,9 @@
                 </button>
             </div>
 
-            <!-- Split View Controls (Foxit Reader style) -->
+            <!-- Foxit-Style Split View Controls -->
             <div class="flex items-center bg-slate-800/80 border border-slate-700/80 rounded-lg p-0.5 text-xs">
-                <button id="split-none-btn" type="button" disabled class="px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="No Split (Single Pane)">
+                <button id="split-none-btn" type="button" disabled class="px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="Single Pane">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <rect x="3" y="4" width="18" height="16" rx="2"></rect>
                     </svg>
@@ -193,8 +189,8 @@
                 </button>
             </div>
 
-            <!-- Hand Tool Toggle Button (Active by default) -->
-            <button id="hand-tool-btn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition bg-indigo-600/20 border-indigo-500 text-indigo-300 shadow-sm cursor-pointer" title="Toggle Hand Tool (Pan/Grab)">
+            <!-- Hand Tool Toggle (Active by default) -->
+            <button id="hand-tool-btn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition bg-indigo-600/20 border-indigo-500 text-indigo-300 shadow-sm cursor-pointer" title="Hand Tool (Click & Drag to Pan)">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
                 </svg>
@@ -203,10 +199,10 @@
         </div>
     </header>
 
-    <!-- Main Workspace Container -->
+    <!-- Main Workspace -->
     <main id="workspace" class="flex-1 relative overflow-hidden bg-slate-950 flex flex-col">
 
-        <!-- Empty State / Welcome Prompt -->
+        <!-- Empty State -->
         <div id="empty-state" class="m-auto flex flex-col items-center justify-center text-center max-w-md p-8 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-xl">
             <div class="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-5">
                 <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
@@ -215,7 +211,7 @@
             </div>
             <h1 class="text-lg sm:text-xl font-semibold text-slate-100 mb-2">Open a PDF Document</h1>
             <p class="text-sm text-slate-400 mb-6 leading-relaxed">
-                View PDFs with the active <span class="text-indigo-300 font-medium">Hand Tool</span>, <span class="text-indigo-300 font-medium">Continuous Scroll</span>, <span class="text-indigo-300 font-medium">2-Page Sliding View</span>, and Foxit-style <span class="text-indigo-300 font-medium">Split Panes</span>.
+                Click <span class="text-slate-200 font-medium">Choose PDF File</span> or drag and drop a <span class="text-indigo-300 font-medium">.pdf</span> file anywhere in this window. Supports <span class="text-indigo-300 font-medium">Hand Tool</span>, <span class="text-indigo-300 font-medium">2-Page Sliding</span>, and <span class="text-indigo-300 font-medium">Split Panes</span>.
             </p>
             <button id="empty-open-btn" type="button" class="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition shadow-md cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -225,74 +221,87 @@
             </button>
         </div>
 
-        <!-- Split Container (Hidden until a PDF is loaded) -->
+        <!-- Split Panes Container -->
         <div id="split-container" class="hidden flex-1 w-full h-full flex flex-col overflow-hidden">
             <!-- Primary Pane -->
             <div id="pane-0" data-pane-index="0" class="pdf-pane relative overflow-auto bg-slate-950 p-4 sm:p-6 cursor-hand-idle touch-pan-disabled pane-active" style="flex: 1 1 100%; min-width: 100px; min-height: 100px;">
                 <div class="pane-content flex flex-col items-center gap-5 min-w-max mx-auto"></div>
             </div>
 
-            <!-- Draggable Splitter Divider -->
+            <!-- Draggable Divider -->
             <div id="splitter" class="hidden shrink-0 bg-slate-800 hover:bg-indigo-500/80 active:bg-indigo-500 transition-colors flex items-center justify-center z-10">
                 <div id="splitter-grip" class="rounded-full bg-slate-500/80"></div>
             </div>
 
-            <!-- Secondary Pane (Visible in Split View) -->
+            <!-- Secondary Pane -->
             <div id="pane-1" data-pane-index="1" class="pdf-pane hidden relative overflow-auto bg-slate-950 p-4 sm:p-6 cursor-hand-idle touch-pan-disabled pane-inactive" style="flex: 1 1 50%; min-width: 100px; min-height: 100px;">
                 <div class="pane-content flex flex-col items-center gap-5 min-w-max mx-auto"></div>
             </div>
         </div>
 
-        <!-- Loading Indicator Overlay -->
+        <!-- Loading Spinner Overlay -->
         <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-30">
             <div class="flex items-center gap-3 bg-slate-900 border border-slate-700 px-5 py-3 rounded-xl shadow-xl">
                 <div class="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
                 <span class="text-sm font-medium text-slate-200">Loading PDF...</span>
             </div>
         </div>
+
+        <!-- Full-Window Drag & Drop Overlay -->
+        <div id="drop-overlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-md z-40 flex items-center justify-center p-6 pointer-events-none">
+            <div class="w-full max-w-lg border-2 border-dashed border-indigo-400 bg-slate-900/90 rounded-3xl p-8 sm:p-10 text-center shadow-2xl flex flex-col items-center justify-center gap-3">
+                <div class="w-16 h-16 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 flex items-center justify-center text-indigo-300">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                    </svg>
+                </div>
+                <p class="text-lg sm:text-xl font-semibold text-slate-100">Drop PDF here to open</p>
+                <p class="text-xs text-slate-400">Release to load a local .pdf document</p>
+            </div>
+        </div>
     </main>
 
-    <!-- Non-blocking Error / Status Toast Message Box -->
-    <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-red-950/95 border border-red-700 text-red-100 text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-2xl z-50 flex items-center gap-2.5 max-w-[90vw]">
-        <svg class="w-4 h-4 text-red-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+    <!-- Toast Notification Box -->
+    <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-slate-700 text-slate-100 text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-2xl z-50 flex items-center gap-2.5 max-w-[90vw]">
+        <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
         </svg>
         <span id="toast-message"></span>
     </div>
 
     <script>
-        // Configure PDF.js worker source
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-
-        // Application State
+        /**
+         * Global application state for PDF document, panes, view modes,
+         * hand tool panning, split divider resizing, and drag-and-drop.
+         */
         const state = {
             pdfDoc: null,
             numPages: 0,
-            pageDimensions: [], // Base unscaled { width, height } for every page (1-indexed via array index + 1)
+            pageDimensions: [], // Array of { width, height } at scale = 1.0 (1-based page index = array index + 1)
             isHandToolActive: true,
             splitMode: 'none', // 'none' | 'horizontal' | 'vertical'
             activePaneIndex: 0,
-            splitRatio: 0.5, // Percentage for primary pane in split mode
+            splitRatio: 0.5,
             minScale: 0.5,
             maxScale: 4.0,
             scaleStep: 0.25,
-            // Independent state per pane
             panes: [
                 { el: null, contentEl: null, observer: null, pageNum: 1, scale: 1.0, viewMode: 'single', renderVersion: 0 },
                 { el: null, contentEl: null, observer: null, pageNum: 1, scale: 1.0, viewMode: 'single', renderVersion: 0 }
             ],
-            // Panning state
             isPanning: false,
             panPaneIndex: 0,
             panStartX: 0,
             panStartY: 0,
             scrollStartLeft: 0,
             scrollStartTop: 0,
-            // Splitter dragging state
-            isResizingSplit: false
+            isResizingSplit: false,
+            dragCounter: 0,
+            pdfjsReady: false,
+            workerConfigured: false
         };
 
-        // DOM References
+        // Cached DOM element references
         const els = {
             fileInput: document.getElementById('file-input'),
             openBtn: document.getElementById('open-btn'),
@@ -316,6 +325,7 @@
             splitter: document.getElementById('splitter'),
             splitterGrip: document.getElementById('splitter-grip'),
             loadingOverlay: document.getElementById('loading-overlay'),
+            dropOverlay: document.getElementById('drop-overlay'),
             toastBox: document.getElementById('toast-box'),
             toastMessage: document.getElementById('toast-message')
         };
@@ -328,9 +338,10 @@
         let toastTimer = null;
 
         /**
-         * Displays a temporary non-blocking toast message.
+         * Displays a non-blocking notification toast message.
          */
         function showToast(message) {
+            if (!els.toastBox || !els.toastMessage) return;
             els.toastMessage.textContent = message;
             els.toastBox.classList.remove('hidden');
             clearTimeout(toastTimer);
@@ -339,67 +350,120 @@
             }, 4000);
         }
 
-        /**
-         * Returns the active pane state object.
-         */
-        function getActivePane() {
-            return state.panes[state.activePaneIndex];
+        function setLoading(isLoading) {
+            if (!els.loadingOverlay) return;
+            els.loadingOverlay.classList.toggle('hidden', !isLoading);
         }
 
         /**
-         * Sets the active pane and updates visual border indicators & toolbar readouts.
+         * Dynamically loads a script with error handling.
          */
+        function loadScript(src) {
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = src;
+                script.async = true;
+                script.onload = () => resolve(true);
+                script.onerror = () => reject(new Error(`Failed to load script: ${src}`));
+                document.head.appendChild(script);
+            });
+        }
+
+        /**
+         * Initializes PDF.js with CDN fallback and safe worker setup so
+         * blocked or missing worker URLs never throw uncaught errors.
+         */
+        async function ensurePdfJsLoaded() {
+            if (window.pdfjsLib) {
+                configurePdfJsWorker();
+                state.pdfjsReady = true;
+                return true;
+            }
+
+            const cdnSources = [
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+                'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+                'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js'
+            ];
+
+            for (const src of cdnSources) {
+                try {
+                    await loadScript(src);
+                    if (window.pdfjsLib) {
+                        configurePdfJsWorker();
+                        state.pdfjsReady = true;
+                        return true;
+                    }
+                } catch (_err) {
+                    // Try next CDN mirror
+                }
+            }
+
+            state.pdfjsReady = false;
+            showToast('Unable to load PDF.js library. Please check your network or script access.');
+            return false;
+        }
+
+        /**
+         * Configures PDF.js worker with fallback URLs; if worker scripts are
+         * restricted in a sandboxed environment, PDF.js still parses safely.
+         */
+        function configurePdfJsWorker() {
+            if (!window.pdfjsLib || !window.pdfjsLib.GlobalWorkerOptions) return;
+            if (state.workerConfigured) return;
+
+            const workerSources = [
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+                'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+                'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
+            ];
+
+            try {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerSources[0];
+                state.workerConfigured = true;
+            } catch (_err) {
+                state.workerConfigured = false;
+            }
+        }
+
+        function getActivePane() {
+            return state.panes[state.activePaneIndex] || state.panes[0];
+        }
+
+        function getVisiblePaneIndices() {
+            return state.splitMode === 'none' ? [0] : [0, 1];
+        }
+
         function setActivePane(index) {
-            if (state.splitMode === 'none' && index === 1) return;
-            state.activePaneIndex = index;
+            if (index !== 0 && index !== 1) return;
+            if (state.splitMode === 'none') {
+                state.activePaneIndex = 0;
+            } else {
+                state.activePaneIndex = index;
+            }
 
             state.panes.forEach((pane, idx) => {
-                if (idx === index) {
-                    pane.el.classList.add('pane-active');
-                    pane.el.classList.remove('pane-inactive');
-                } else {
-                    pane.el.classList.remove('pane-active');
-                    pane.el.classList.add('pane-inactive');
-                }
+                const isActive = idx === state.activePaneIndex;
+                pane.el.classList.toggle('pane-active', isActive);
+                pane.el.classList.toggle('pane-inactive', !isActive);
             });
 
             updateControls();
         }
 
         /**
-         * Helper to toggle active styling on segmented buttons.
-         */
-        function setButtonActive(btn, isActive) {
-            if (isActive) {
-                btn.classList.add('bg-indigo-600/25', 'text-indigo-300', 'border-indigo-500/60');
-                btn.classList.remove('text-slate-400', 'border-transparent');
-            } else {
-                btn.classList.remove('bg-indigo-600/25', 'text-indigo-300', 'border-indigo-500/60');
-                btn.classList.add('text-slate-400', 'border-transparent');
-            }
-        }
-
-        /**
-         * Updates toolbar buttons, page input, zoom readout, view mode, and split view state.
+         * Updates toolbar buttons, page input, zoom indicator, and mode highlights
+         * based on the active pane and document state.
          */
         function updateControls() {
-            const hasDoc = Boolean(state.pdfDoc);
-            const active = getActivePane();
+            const hasDoc = Boolean(state.pdfDoc && state.numPages > 0);
+            const activePane = getActivePane();
 
+            els.prevBtn.disabled = !hasDoc || activePane.pageNum <= 1;
+            els.nextBtn.disabled = !hasDoc || activePane.pageNum >= state.numPages;
             els.pageInput.disabled = !hasDoc;
-            els.prevBtn.disabled = !hasDoc || active.pageNum <= 1;
-            const maxRowPage = (active.viewMode === 'sliding' && state.numPages > 1)
-                ? state.numPages - 1
-                : state.numPages;
-            els.nextBtn.disabled = !hasDoc || active.pageNum >= maxRowPage;
-
-            els.pageInput.value = hasDoc ? active.pageNum : '';
-            els.pageInput.max = hasDoc ? state.numPages : 1;
-            els.pageCount.textContent = hasDoc ? state.numPages : '-';
-
-            els.zoomLevel.textContent = `${Math.round(active.scale * 100)}%`;
-            els.zoomOutBtn.disabled = !hasDoc || active.scale <= state.minScale;
-            els.zoomInBtn.disabled = !hasDoc || active.scale >= state.maxScale;
+            els.zoomOutBtn.disabled = !hasDoc || activePane.scale <= state.minScale + 1e-6;
+            els.zoomInBtn.disabled = !hasDoc || activePane.scale >= state.maxScale - 1e-6;
 
             els.modeSingleBtn.disabled = !hasDoc;
             els.modeSlidingBtn.disabled = !hasDoc;
@@ -407,166 +471,415 @@
             els.splitHBtn.disabled = !hasDoc;
             els.splitVBtn.disabled = !hasDoc;
 
-            setButtonActive(els.modeSingleBtn, active.viewMode === 'single');
-            setButtonActive(els.modeSlidingBtn, active.viewMode === 'sliding');
+            if (hasDoc) {
+                els.pageInput.max = String(state.numPages);
+                if (document.activeElement !== els.pageInput) {
+                    els.pageInput.value = String(activePane.pageNum);
+                }
+                els.pageCount.textContent = String(state.numPages);
+            } else {
+                els.pageInput.value = '1';
+                els.pageCount.textContent = '-';
+            }
 
-            setButtonActive(els.splitNoneBtn, state.splitMode === 'none');
-            setButtonActive(els.splitHBtn, state.splitMode === 'horizontal');
-            setButtonActive(els.splitVBtn, state.splitMode === 'vertical');
+            els.zoomLevel.textContent = `${Math.round(activePane.scale * 100)}%`;
+
+            const activeClass = ['bg-indigo-600/25', 'text-indigo-300', 'border-indigo-500/60'];
+            const inactiveClass = ['text-slate-400', 'hover:text-slate-200', 'border-transparent'];
+
+            const isSingle = activePane.viewMode === 'single';
+            els.modeSingleBtn.classList.remove(...activeClass, ...inactiveClass);
+            els.modeSlidingBtn.classList.remove(...activeClass, ...inactiveClass);
+            els.modeSingleBtn.classList.add(...(isSingle ? activeClass : inactiveClass));
+            els.modeSlidingBtn.classList.add(...(!isSingle ? activeClass : inactiveClass));
+
+            els.splitNoneBtn.classList.remove(...activeClass, ...inactiveClass);
+            els.splitHBtn.classList.remove(...activeClass, ...inactiveClass);
+            els.splitVBtn.classList.remove(...activeClass, ...inactiveClass);
+
+            if (state.splitMode === 'none') {
+                els.splitNoneBtn.classList.add(...activeClass);
+                els.splitHBtn.classList.add(...inactiveClass);
+                els.splitVBtn.classList.add(...inactiveClass);
+            } else if (state.splitMode === 'horizontal') {
+                els.splitHBtn.classList.add(...activeClass);
+                els.splitNoneBtn.classList.add(...inactiveClass);
+                els.splitVBtn.classList.add(...inactiveClass);
+            } else {
+                els.splitVBtn.classList.add(...activeClass);
+                els.splitNoneBtn.classList.add(...inactiveClass);
+                els.splitHBtn.classList.add(...inactiveClass);
+            }
+
+            const handActiveClasses = ['bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300'];
+            const handInactiveClasses = ['bg-slate-800/80', 'border-slate-700/80', 'text-slate-300', 'hover:bg-slate-700'];
+            els.handToolBtn.classList.remove(...handActiveClasses, ...handInactiveClasses);
+            els.handToolBtn.classList.add(...(state.isHandToolActive ? handActiveClasses : handInactiveClasses));
+
+            state.panes.forEach((pane) => {
+                pane.el.classList.remove('cursor-hand-idle', 'cursor-default-mode', 'touch-pan-disabled');
+                if (state.isHandToolActive) {
+                    pane.el.classList.add('cursor-hand-idle', 'touch-pan-disabled');
+                } else {
+                    pane.el.classList.add('cursor-default-mode');
+                }
+            });
+        }
+
+        function toggleHandTool() {
+            state.isHandToolActive = !state.isHandToolActive;
+            if (!state.isHandToolActive && state.isPanning) {
+                state.isPanning = false;
+                state.panes[state.panPaneIndex].el.classList.remove('cursor-hand-active', 'pan-no-select');
+            }
+            updateControls();
         }
 
         /**
-         * Builds the DOM placeholders for all pages (Single Continuous) or sliding pairs
-         * (2-Page Sliding Continuous: [1|2], [2|3], [3|4]...) inside a given pane,
-         * and attaches an IntersectionObserver for lazy high-DPI rendering.
+         * Validates whether a File is a PDF document.
          */
-        function buildPaneLayout(paneIndex) {
-            const pane = state.panes[paneIndex];
-            if (!state.pdfDoc) return;
+        function isPdfFile(file) {
+            if (!file) return false;
+            return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        }
 
-            // Cancel previous observer and bump version to invalidate in-flight renders
+        /**
+         * Handles dropped FileList with PDF validation and multi-file notice toast.
+         */
+        function handleDroppedFiles(fileList) {
+            if (!fileList || fileList.length === 0) return;
+
+            const files = Array.from(fileList);
+            const pdfFiles = files.filter(isPdfFile);
+
+            if (pdfFiles.length === 0) {
+                showToast('Please drop a valid PDF file (.pdf).');
+                return;
+            }
+
+            if (files.length > 1) {
+                showToast(`Multiple files dropped (${files.length}). Opening "${pdfFiles[0].name}".`);
+            }
+
+            // Cleanly reset any active drag/pan states before opening the PDF
+            state.isPanning = false;
+            state.isResizingSplit = false;
+            state.panes.forEach((p) => p.el.classList.remove('cursor-hand-active', 'pan-no-select'));
+            document.body.classList.remove('pan-no-select');
+
+            loadPdfFile(pdfFiles[0]);
+        }
+
+        function eventHasFiles(e) {
+            const types = e.dataTransfer && e.dataTransfer.types;
+            if (!types) return false;
+            return Array.from(types).includes('Files');
+        }
+
+        function showDropOverlay() {
+            if (els.dropOverlay) els.dropOverlay.classList.remove('hidden');
+        }
+
+        function hideDropOverlay() {
+            state.dragCounter = 0;
+            if (els.dropOverlay) els.dropOverlay.classList.add('hidden');
+        }
+
+        /**
+         * Loads a PDF File into PDF.js, caches page dimensions, resets pane states,
+         * and renders visible panes cleanly.
+         */
+        async function loadPdfFile(file) {
+            if (!file) return;
+            if (!isPdfFile(file)) {
+                showToast('Selected file is not a PDF document (.pdf).');
+                return;
+            }
+
+            setLoading(true);
+            try {
+                const ready = await ensurePdfJsLoaded();
+                if (!ready || !window.pdfjsLib) {
+                    throw new Error('PDF.js is unavailable.');
+                }
+
+                const arrayBuffer = await file.arrayBuffer();
+                const typedArray = new Uint8Array(arrayBuffer);
+
+                let pdfDoc = null;
+                try {
+                    const loadingTask = window.pdfjsLib.getDocument({ data: typedArray });
+                    pdfDoc = await loadingTask.promise;
+                } catch (_workerErr) {
+                    // Fallback if worker execution is blocked in restricted environments
+                    const fallbackTask = window.pdfjsLib.getDocument({
+                        data: typedArray,
+                        disableWorker: true
+                    });
+                    pdfDoc = await fallbackTask.promise;
+                }
+
+                if (!pdfDoc || pdfDoc.numPages < 1) {
+                    throw new Error('PDF contains no pages.');
+                }
+
+                const dimensions = [];
+                for (let p = 1; p <= pdfDoc.numPages; p++) {
+                    const page = await pdfDoc.getPage(p);
+                    const viewport = page.getViewport({ scale: 1.0 });
+                    dimensions.push({
+                        width: viewport.width,
+                        height: viewport.height
+                    });
+                }
+
+                state.pdfDoc = pdfDoc;
+                state.numPages = pdfDoc.numPages;
+                state.pageDimensions = dimensions;
+                state.activePaneIndex = 0;
+
+                state.panes.forEach((pane) => {
+                    pane.pageNum = 1;
+                    pane.scale = 1.0;
+                    pane.viewMode = 'single';
+                });
+
+                els.fileName.textContent = file.name;
+                els.fileName.title = file.name;
+                els.emptyState.classList.add('hidden');
+                els.splitContainer.classList.remove('hidden');
+
+                applySplitLayout();
+                updateControls();
+
+                for (const idx of getVisiblePaneIndices()) {
+                    await renderPaneLayout(idx, 1);
+                }
+            } catch (err) {
+                console.error('PDF load error:', err);
+                showToast(`Could not open PDF: ${err && err.message ? err.message : 'Invalid or corrupted PDF file.'}`);
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        /**
+         * Builds either a continuous single-page vertical stack or a continuous
+         * 2-page sliding stream ([1|2] -> [2|3] -> [3|4] -> ...) inside a pane.
+         */
+        async function renderPaneLayout(paneIndex, targetPage = null) {
+            const pane = state.panes[paneIndex];
+            if (!pane || !state.pdfDoc || state.numPages < 1) return;
+
             if (pane.observer) {
                 pane.observer.disconnect();
                 pane.observer = null;
             }
+
             pane.renderVersion += 1;
             const currentVersion = pane.renderVersion;
 
+            if (typeof targetPage === 'number' && !isNaN(targetPage)) {
+                pane.pageNum = Math.min(Math.max(1, targetPage), state.numPages);
+            }
+
             pane.contentEl.innerHTML = '';
 
-            // Determine rows to render
-            const rows = [];
-            if (pane.viewMode === 'sliding' && state.numPages > 1) {
-                // Sliding pairs: [1|2], [2|3], ..., [N-1|N]
-                for (let i = 1; i < state.numPages; i++) {
-                    rows.push([i, i + 1]);
+            const observer = new IntersectionObserver(
+                (entries) => {
+                    entries.forEach((entry) => {
+                        if (!entry.isIntersecting) return;
+                        const slotEl = entry.target;
+                        const pNum = parseInt(slotEl.dataset.pageNum, 10);
+                        if (!isNaN(pNum) && slotEl.dataset.rendered !== 'true') {
+                            renderPageCanvas(paneIndex, pNum, slotEl, currentVersion);
+                        }
+                    });
+                },
+                {
+                    root: pane.el,
+                    rootMargin: '250px 0px',
+                    threshold: 0.01
+                }
+            );
+            pane.observer = observer;
+
+            if (pane.viewMode === 'single') {
+                for (let p = 1; p <= state.numPages; p++) {
+                    const dim = state.pageDimensions[p - 1] || { width: 600, height: 800 };
+                    const scaledW = Math.round(dim.width * pane.scale);
+                    const scaledH = Math.round(dim.height * pane.scale);
+
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'page-wrapper bg-white shadow-2xl rounded-sm overflow-hidden flex items-center justify-center relative shrink-0';
+                    wrapper.dataset.pageNum = String(p);
+                    wrapper.dataset.rendered = 'false';
+                    wrapper.style.width = `${scaledW}px`;
+                    wrapper.style.height = `${scaledH}px`;
+
+                    const placeholder = document.createElement('div');
+                    placeholder.className = 'text-xs text-slate-400 select-none';
+                    placeholder.textContent = `Page ${p}`;
+                    wrapper.appendChild(placeholder);
+
+                    pane.contentEl.appendChild(wrapper);
+                    observer.observe(wrapper);
                 }
             } else {
-                // Single page continuous stack: [1], [2], ..., [N]
-                for (let i = 1; i <= state.numPages; i++) {
-                    rows.push([i]);
+                // Continuous 2-Page Sliding View:
+                // Slide i shows [i | i+1] for i = 1..numPages-1 (or [1] if single-page PDF).
+                const slideCount = Math.max(1, state.numPages - 1);
+                for (let s = 1; s <= slideCount; s++) {
+                    const leftPage = s;
+                    const rightPage = s + 1 <= state.numPages ? s + 1 : null;
+
+                    const leftDim = state.pageDimensions[leftPage - 1] || { width: 600, height: 800 };
+                    const rightDim = rightPage
+                        ? (state.pageDimensions[rightPage - 1] || { width: 600, height: 800 })
+                        : { width: 0, height: 0 };
+
+                    const gapPx = 12;
+                    const slideHeight = Math.round(Math.max(leftDim.height, rightDim.height) * pane.scale);
+                    const leftWidth = Math.round(leftDim.width * pane.scale);
+                    const rightWidth = rightPage ? Math.round(rightDim.width * pane.scale) : 0;
+
+                    const rowEl = document.createElement('div');
+                    rowEl.className = 'slide-row flex items-start justify-center shrink-0';
+                    rowEl.dataset.slidePage = String(s);
+                    rowEl.style.gap = rightPage ? `${gapPx}px` : '0px';
+                    rowEl.style.height = `${slideHeight}px`;
+
+                    const leftSlot = createPageSlot(leftPage, leftWidth, slideHeight);
+                    rowEl.appendChild(leftSlot);
+                    observer.observe(leftSlot);
+
+                    if (rightPage) {
+                        const rightSlot = createPageSlot(rightPage, rightWidth, slideHeight);
+                        rowEl.appendChild(rightSlot);
+                        observer.observe(rightSlot);
+                    }
+
+                    pane.contentEl.appendChild(rowEl);
                 }
             }
 
-            const fragment = document.createDocumentFragment();
+            // Scroll immediately to the target page/slide so initial load & jumps land accurately
+            scrollPaneToPage(paneIndex, pane.pageNum, true);
 
-            rows.forEach((pagesInRow) => {
-                const primaryPageNum = pagesInRow[0];
-                const rowEl = document.createElement('div');
-                rowEl.className = 'pdf-row flex items-start justify-center gap-4 shrink-0';
-                rowEl.dataset.rowPage = primaryPageNum;
+            // Eagerly render pages near the current scroll position right away
+            eagerRenderNearbySlots(paneIndex, currentVersion);
+            updateControls();
+        }
 
-                pagesInRow.forEach((pNum) => {
-                    const dim = state.pageDimensions[pNum - 1] || { width: 612, height: 792 };
-                    const w = Math.floor(dim.width * pane.scale);
-                    const h = Math.floor(dim.height * pane.scale);
+        function createPageSlot(pageNum, width, height) {
+            const slot = document.createElement('div');
+            slot.className = 'page-wrapper bg-white shadow-2xl rounded-sm overflow-hidden flex items-center justify-center relative shrink-0';
+            slot.dataset.pageNum = String(pageNum);
+            slot.dataset.rendered = 'false';
+            slot.style.width = `${width}px`;
+            slot.style.height = `${height}px`;
 
-                    const pageCard = document.createElement('div');
-                    pageCard.className = 'pdf-page-slot relative bg-white shadow-2xl rounded-sm overflow-hidden ring-1 ring-slate-800 shrink-0 flex items-center justify-center';
-                    pageCard.dataset.pageNum = pNum;
-                    pageCard.dataset.rendered = 'false';
-                    pageCard.style.width = `${w}px`;
-                    pageCard.style.height = `${h}px`;
+            const label = document.createElement('div');
+            label.className = 'text-xs text-slate-400 select-none';
+            label.textContent = `Page ${pageNum}`;
+            slot.appendChild(label);
 
-                    // Subtle badge showing page number
-                    const badge = document.createElement('span');
-                    badge.className = 'absolute top-2 left-2 bg-slate-900/75 text-slate-200 text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none z-10';
-                    badge.textContent = pNum;
-                    pageCard.appendChild(badge);
-
-                    // Canvas element (rendered lazily)
-                    const canvas = document.createElement('canvas');
-                    canvas.className = 'block w-full h-full';
-                    pageCard.appendChild(canvas);
-
-                    rowEl.appendChild(pageCard);
-                });
-
-                fragment.appendChild(rowEl);
-            });
-
-            pane.contentEl.appendChild(fragment);
-
-            // Lazy-render pages as they approach the pane viewport
-            pane.observer = new IntersectionObserver((entries) => {
-                entries.forEach((entry) => {
-                    if (entry.isIntersecting) {
-                        const slot = entry.target;
-                        if (slot.dataset.rendered === 'false') {
-                            renderPageSlot(paneIndex, slot, currentVersion);
-                        }
-                    }
-                });
-            }, {
-                root: pane.el,
-                rootMargin: '400px 200px',
-                threshold: 0.01
-            });
-
-            pane.contentEl.querySelectorAll('.pdf-page-slot').forEach((slot) => {
-                pane.observer.observe(slot);
-            });
+            return slot;
         }
 
         /**
-         * Renders a single PDF page onto a slot's canvas at high DPI.
+         * Renders a single PDF page onto a high-DPI canvas inside a slot element.
          */
-        function renderPageSlot(paneIndex, slot, expectedVersion) {
+        async function renderPageCanvas(paneIndex, pageNum, slotEl, version) {
             const pane = state.panes[paneIndex];
-            if (!state.pdfDoc || pane.renderVersion !== expectedVersion) return;
+            if (!pane || !state.pdfDoc || version !== pane.renderVersion) return;
 
-            const pageNum = parseInt(slot.dataset.pageNum, 10);
-            const canvas = slot.querySelector('canvas');
-            if (!canvas) return;
+            slotEl.dataset.rendered = 'rendering';
+            try {
+                const page = await state.pdfDoc.getPage(pageNum);
+                if (version !== pane.renderVersion) return;
 
-            slot.dataset.rendered = 'loading';
+                const dpr = Math.min(window.devicePixelRatio || 1, 3);
+                const cssViewport = page.getViewport({ scale: pane.scale });
+                const renderViewport = page.getViewport({ scale: pane.scale * dpr });
 
-            state.pdfDoc.getPage(pageNum).then((page) => {
-                if (pane.renderVersion !== expectedVersion) return;
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.floor(renderViewport.width);
+                canvas.height = Math.floor(renderViewport.height);
+                canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+                canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+                canvas.className = 'block';
 
-                const outputScale = window.devicePixelRatio || 1;
-                const viewport = page.getViewport({ scale: pane.scale });
+                const ctx = canvas.getContext('2d', { alpha: false });
+                await page.render({
+                    canvasContext: ctx,
+                    viewport: renderViewport
+                }).promise;
 
-                canvas.width = Math.floor(viewport.width * outputScale);
-                canvas.height = Math.floor(viewport.height * outputScale);
-                canvas.style.width = `${Math.floor(viewport.width)}px`;
-                canvas.style.height = `${Math.floor(viewport.height)}px`;
+                if (version !== pane.renderVersion) return;
 
-                const ctx = canvas.getContext('2d');
-                const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
-
-                return page.render({ canvasContext: ctx, transform, viewport }).promise.then(() => {
-                    if (pane.renderVersion === expectedVersion) {
-                        slot.dataset.rendered = 'true';
-                    }
-                });
-            }).catch((err) => {
-                if (pane.renderVersion === expectedVersion) {
-                    slot.dataset.rendered = 'false';
+                slotEl.innerHTML = '';
+                slotEl.appendChild(canvas);
+                slotEl.dataset.rendered = 'true';
+            } catch (err) {
+                if (version === pane.renderVersion) {
+                    slotEl.dataset.rendered = 'false';
+                    console.warn(`Error rendering page ${pageNum}:`, err);
                 }
-                console.error(`Error rendering page ${pageNum}:`, err);
+            }
+        }
+
+        /**
+         * Triggers canvas rendering for slots currently in or near the pane viewport.
+         */
+        function eagerRenderNearbySlots(paneIndex, version) {
+            const pane = state.panes[paneIndex];
+            if (!pane) return;
+
+            const paneRect = pane.el.getBoundingClientRect();
+            const margin = 350;
+            const slots = pane.contentEl.querySelectorAll('.page-wrapper');
+
+            slots.forEach((slot) => {
+                if (slot.dataset.rendered === 'true' || slot.dataset.rendered === 'rendering') return;
+                const r = slot.getBoundingClientRect();
+                const nearTop = r.bottom >= paneRect.top - margin;
+                const nearBottom = r.top <= paneRect.bottom + margin;
+                if (nearTop && nearBottom) {
+                    const pNum = parseInt(slot.dataset.pageNum, 10);
+                    if (!isNaN(pNum)) {
+                        renderPageCanvas(paneIndex, pNum, slot, version);
+                    }
+                }
             });
         }
 
         /**
-         * Smoothly scrolls a pane to a specific page (or sliding row starting at that page).
+         * Scrolls a pane to a specific page (or sliding pair starting at pageNum).
          */
-        function scrollPaneToPage(paneIndex, targetPageNum) {
+        function scrollPaneToPage(paneIndex, pageNum, instant = false) {
             const pane = state.panes[paneIndex];
-            if (!state.pdfDoc) return;
+            if (!pane || !state.pdfDoc) return;
 
-            const maxRowPage = (pane.viewMode === 'sliding' && state.numPages > 1)
-                ? state.numPages - 1
-                : state.numPages;
-            const clamped = Math.max(1, Math.min(maxRowPage, targetPageNum));
+            const clamped = Math.min(Math.max(1, pageNum), state.numPages);
             pane.pageNum = clamped;
 
-            const rowEl = pane.contentEl.querySelector(`.pdf-row[data-row-page="${clamped}"]`);
-            if (rowEl) {
+            let targetEl = null;
+            if (pane.viewMode === 'single') {
+                targetEl = pane.contentEl.querySelector(`.page-wrapper[data-page-num="${clamped}"]`);
+            } else {
+                const maxSlide = Math.max(1, state.numPages - 1);
+                const slideNum = Math.min(clamped, maxSlide);
+                targetEl = pane.contentEl.querySelector(`.slide-row[data-slide-page="${slideNum}"]`);
+            }
+
+            if (targetEl) {
+                const topOffset = Math.max(0, targetEl.offsetTop - 16);
                 pane.el.scrollTo({
-                    top: rowEl.offsetTop - 16,
-                    behavior: 'smooth'
+                    top: topOffset,
+                    behavior: instant ? 'auto' : 'smooth'
                 });
+                eagerRenderNearbySlots(paneIndex, pane.renderVersion);
             }
 
             if (paneIndex === state.activePaneIndex) {
@@ -575,210 +888,186 @@
         }
 
         /**
-         * Tracks which page row is currently closest to the top of a pane during scrolling.
+         * Updates current page indicator as the user scrolls continuously.
          */
         function syncCurrentPageFromScroll(paneIndex) {
             const pane = state.panes[paneIndex];
-            if (!state.pdfDoc) return;
+            if (!pane || !state.pdfDoc) return;
 
-            const rows = pane.contentEl.querySelectorAll('.pdf-row');
-            if (!rows.length) return;
+            eagerRenderNearbySlots(paneIndex, pane.renderVersion);
 
-            const viewMid = pane.el.scrollTop + Math.min(180, pane.el.clientHeight * 0.35);
-            let current = 1;
+            const viewCenterY = pane.el.scrollTop + pane.el.clientHeight * 0.35;
+            let detectedPage = pane.pageNum;
 
-            for (const row of rows) {
-                if (row.offsetTop <= viewMid) {
-                    current = parseInt(row.dataset.rowPage, 10);
-                } else {
-                    break;
+            if (pane.viewMode === 'single') {
+                const wrappers = pane.contentEl.querySelectorAll('.page-wrapper');
+                for (const w of wrappers) {
+                    const top = w.offsetTop;
+                    const bottom = top + w.offsetHeight;
+                    if (viewCenterY >= top && viewCenterY <= bottom + 24) {
+                        const p = parseInt(w.dataset.pageNum, 10);
+                        if (!isNaN(p)) detectedPage = p;
+                        break;
+                    }
+                }
+            } else {
+                const rows = pane.contentEl.querySelectorAll('.slide-row');
+                for (const row of rows) {
+                    const top = row.offsetTop;
+                    const bottom = top + row.offsetHeight;
+                    if (viewCenterY >= top && viewCenterY <= bottom + 24) {
+                        const s = parseInt(row.dataset.slidePage, 10);
+                        if (!isNaN(s)) detectedPage = s;
+                        break;
+                    }
                 }
             }
 
-            if (pane.pageNum !== current) {
-                pane.pageNum = current;
+            if (detectedPage !== pane.pageNum) {
+                pane.pageNum = detectedPage;
                 if (paneIndex === state.activePaneIndex) {
                     updateControls();
                 }
             }
         }
 
-        /**
-         * Changes the zoom level of the active pane while preserving its approximate scroll position.
-         */
-        function setPaneZoom(paneIndex, newScale) {
+        async function setPaneZoom(paneIndex, newScale) {
             const pane = state.panes[paneIndex];
-            if (!state.pdfDoc) return;
+            if (!pane || !state.pdfDoc) return;
 
-            const clamped = Math.max(state.minScale, Math.min(state.maxScale, +newScale.toFixed(2)));
-            if (clamped === pane.scale) return;
+            const clampedScale = Math.min(state.maxScale, Math.max(state.minScale, Number(newScale.toFixed(2))));
+            if (Math.abs(clampedScale - pane.scale) < 1e-6) return;
 
-            // Preserve relative scroll position
-            const prevScrollRatioY = pane.el.scrollHeight > 0 ? pane.el.scrollTop / pane.el.scrollHeight : 0;
-            const prevScrollRatioX = pane.el.scrollWidth > 0 ? pane.el.scrollLeft / pane.el.scrollWidth : 0;
-
-            pane.scale = clamped;
-            buildPaneLayout(paneIndex);
-
-            requestAnimationFrame(() => {
-                pane.el.scrollTop = prevScrollRatioY * pane.el.scrollHeight;
-                pane.el.scrollLeft = prevScrollRatioX * pane.el.scrollWidth;
-            });
-
+            const anchorPage = pane.pageNum;
+            pane.scale = clampedScale;
             updateControls();
+            await renderPaneLayout(paneIndex, anchorPage);
         }
 
-        /**
-         * Switches the view mode ('single' or 'sliding') for the active pane.
-         */
-        function setActivePaneViewMode(mode) {
-            if (!state.pdfDoc) return;
+        async function setActivePaneViewMode(mode) {
+            if (mode !== 'single' && mode !== 'sliding') return;
             const pane = getActivePane();
-            if (pane.viewMode === mode) return;
+            if (!pane || !state.pdfDoc) return;
 
-            const currentPage = pane.pageNum;
+            const anchorPage = pane.pageNum;
             pane.viewMode = mode;
-            buildPaneLayout(state.activePaneIndex);
-            scrollPaneToPage(state.activePaneIndex, currentPage);
             updateControls();
+            await renderPaneLayout(state.activePaneIndex, anchorPage);
         }
 
         /**
-         * Applies Split View layout ('none', 'horizontal', 'vertical').
+         * Configures Foxit-style split view: 'none', 'horizontal', or 'vertical'.
          */
-        function setSplitMode(mode) {
-            if (!state.pdfDoc) return;
+        async function setSplitMode(mode) {
+            if (!['none', 'horizontal', 'vertical'].includes(mode)) return;
             state.splitMode = mode;
 
+            if (mode === 'none') {
+                state.activePaneIndex = 0;
+            }
+
+            applySplitLayout();
+            setActivePane(state.activePaneIndex);
+            updateControls();
+
+            if (state.pdfDoc) {
+                for (const idx of getVisiblePaneIndices()) {
+                    const pane = state.panes[idx];
+                    if (!pane.contentEl.children.length) {
+                        await renderPaneLayout(idx, pane.pageNum);
+                    } else {
+                        eagerRenderNearbySlots(idx, pane.renderVersion);
+                    }
+                }
+            }
+        }
+
+        function applySplitLayout() {
             const pane0 = state.panes[0].el;
             const pane1 = state.panes[1].el;
 
-            if (mode === 'none') {
+            if (state.splitMode === 'none') {
                 els.splitContainer.classList.remove('flex-row');
                 els.splitContainer.classList.add('flex-col');
                 els.splitter.classList.add('hidden');
                 pane1.classList.add('hidden');
                 pane0.style.flex = '1 1 100%';
-                setActivePane(0);
-            } else {
-                const isHorizontal = mode === 'horizontal';
-                els.splitContainer.classList.toggle('flex-col', isHorizontal);
-                els.splitContainer.classList.toggle('flex-row', !isHorizontal);
-
-                els.splitter.classList.remove('hidden', 'splitter-h', 'splitter-v');
-                els.splitter.classList.add(isHorizontal ? 'splitter-h' : 'splitter-v');
-                els.splitterGrip.className = isHorizontal
-                    ? 'w-10 h-1 rounded-full bg-slate-500/80'
-                    : 'w-1 h-10 rounded-full bg-slate-500/80';
-
-                const wasHidden = pane1.classList.contains('hidden');
-                pane1.classList.remove('hidden');
-
-                applySplitRatio();
-
-                if (wasHidden) {
-                    // Sync secondary pane initially to primary pane's mode & scale
-                    state.panes[1].scale = state.panes[0].scale;
-                    state.panes[1].viewMode = state.panes[0].viewMode;
-                    state.panes[1].pageNum = state.panes[0].pageNum;
-                    buildPaneLayout(1);
-                }
-            }
-
-            updateControls();
-        }
-
-        function applySplitRatio() {
-            const pct = Math.max(0.15, Math.min(0.85, state.splitRatio)) * 100;
-            state.panes[0].el.style.flex = `0 0 ${pct}%`;
-            state.panes[1].el.style.flex = '1 1 0%';
-        }
-
-        /**
-         * Loads a local PDF file using FileReader and PDF.js.
-         */
-        function loadPdfFile(file) {
-            if (!file) return;
-            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-                showToast('Please select a valid PDF file.');
+                pane0.style.width = '';
+                pane0.style.height = '';
                 return;
             }
 
-            els.loadingOverlay.classList.remove('hidden');
-            els.fileName.textContent = file.name;
-            els.fileName.title = file.name;
+            pane1.classList.remove('hidden');
+            els.splitter.classList.remove('hidden');
+            els.splitter.classList.remove('splitter-h', 'splitter-v');
+            els.splitterGrip.className = 'rounded-full bg-slate-500/80';
 
-            const fileReader = new FileReader();
-            fileReader.onload = function () {
-                const typedArray = new Uint8Array(this.result);
-                pdfjsLib.getDocument({ data: typedArray }).promise.then(async (pdfDoc) => {
-                    state.pdfDoc = pdfDoc;
-                    state.numPages = pdfDoc.numPages;
-
-                    // Pre-fetch base page dimensions for accurate placeholder sizing
-                    const dims = [];
-                    for (let i = 1; i <= pdfDoc.numPages; i++) {
-                        const page = await pdfDoc.getPage(i);
-                        const vp = page.getViewport({ scale: 1.0 });
-                        dims.push({ width: vp.width, height: vp.height });
-                    }
-                    state.pageDimensions = dims;
-
-                    // Reset panes
-                    state.panes.forEach((p) => {
-                        p.pageNum = 1;
-                        p.scale = 1.0;
-                    });
-
-                    els.emptyState.classList.add('hidden');
-                    els.splitContainer.classList.remove('hidden');
-                    els.loadingOverlay.classList.add('hidden');
-
-                    buildPaneLayout(0);
-                    if (state.splitMode !== 'none') {
-                        buildPaneLayout(1);
-                    }
-                    setActivePane(0);
-                    updateControls();
-                }).catch((err) => {
-                    els.loadingOverlay.classList.add('hidden');
-                    console.error('Error loading PDF:', err);
-                    showToast('Unable to open this PDF file. It may be corrupted or password-protected.');
-                });
-            };
-
-            fileReader.onerror = function () {
-                els.loadingOverlay.classList.add('hidden');
-                showToast('Error reading the selected file.');
-            };
-
-            fileReader.readAsArrayBuffer(file);
-        }
-
-        /**
-         * Toggles Hand Tool across all panes.
-         */
-        function toggleHandTool() {
-            state.isHandToolActive = !state.isHandToolActive;
-
-            if (state.isHandToolActive) {
-                els.handToolBtn.classList.add('bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300');
-                els.handToolBtn.classList.remove('bg-slate-800', 'border-slate-700', 'text-slate-400');
-                state.panes.forEach((p) => {
-                    p.el.classList.add('cursor-hand-idle', 'touch-pan-disabled');
-                    p.el.classList.remove('cursor-default-mode');
-                });
+            if (state.splitMode === 'horizontal') {
+                els.splitContainer.classList.remove('flex-row');
+                els.splitContainer.classList.add('flex-col');
+                els.splitter.classList.add('splitter-h', 'w-full');
+                els.splitterGrip.classList.add('w-10', 'h-1');
             } else {
-                els.handToolBtn.classList.remove('bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300');
-                els.handToolBtn.classList.add('bg-slate-800', 'border-slate-700', 'text-slate-400');
-                state.panes.forEach((p) => {
-                    p.el.classList.remove('cursor-hand-idle', 'cursor-hand-active', 'touch-pan-disabled');
-                    p.el.classList.add('cursor-default-mode');
-                });
+                els.splitContainer.classList.remove('flex-col');
+                els.splitContainer.classList.add('flex-row');
+                els.splitter.classList.add('splitter-v', 'h-full');
+                els.splitterGrip.classList.add('w-1', 'h-10');
             }
+
+            applySplitRatio();
         }
 
-        // --- Hand Tool Panning & Active Pane Events ---
+        function applySplitRatio() {
+            const clamped = Math.min(0.85, Math.max(0.15, state.splitRatio));
+            state.splitRatio = clamped;
+
+            const pct0 = (clamped * 100).toFixed(2);
+            const pct1 = ((1 - clamped) * 100).toFixed(2);
+
+            state.panes[0].el.style.flex = `0 0 ${pct0}%`;
+            state.panes[1].el.style.flex = `0 0 ${pct1}%`;
+        }
+
+        // --- Full-Window Drag-and-Drop Listeners ---
+        window.addEventListener('dragenter', (e) => {
+            if (!eventHasFiles(e)) return;
+            e.preventDefault();
+            state.dragCounter += 1;
+            showDropOverlay();
+        });
+
+        window.addEventListener('dragover', (e) => {
+            if (!eventHasFiles(e)) return;
+            e.preventDefault();
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = 'copy';
+            }
+            if (state.dragCounter === 0) {
+                state.dragCounter = 1;
+            }
+            showDropOverlay();
+        });
+
+        window.addEventListener('dragleave', (e) => {
+            if (!eventHasFiles(e)) return;
+            e.preventDefault();
+            state.dragCounter = Math.max(0, state.dragCounter - 1);
+            if (state.dragCounter === 0) {
+                hideDropOverlay();
+            }
+        });
+
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const files = e.dataTransfer ? e.dataTransfer.files : null;
+            hideDropOverlay();
+            handleDroppedFiles(files);
+        });
+
+        window.addEventListener('dragend', hideDropOverlay);
+        window.addEventListener('blur', hideDropOverlay);
+
+        // --- Pane Interaction: Active Pane Selection & Hand Tool Panning ---
         state.panes.forEach((pane, idx) => {
             pane.el.addEventListener('scroll', () => syncCurrentPageFromScroll(idx), { passive: true });
 
@@ -809,9 +1098,9 @@
         window.addEventListener('mousemove', (e) => {
             if (state.isResizingSplit) {
                 const rect = els.splitContainer.getBoundingClientRect();
-                if (state.splitMode === 'horizontal') {
+                if (state.splitMode === 'horizontal' && rect.height > 0) {
                     state.splitRatio = (e.clientY - rect.top) / rect.height;
-                } else if (state.splitMode === 'vertical') {
+                } else if (state.splitMode === 'vertical' && rect.width > 0) {
                     state.splitRatio = (e.clientX - rect.left) / rect.width;
                 }
                 applySplitRatio();
@@ -840,9 +1129,9 @@
             if (state.isResizingSplit && e.touches.length === 1) {
                 e.preventDefault();
                 const rect = els.splitContainer.getBoundingClientRect();
-                if (state.splitMode === 'horizontal') {
+                if (state.splitMode === 'horizontal' && rect.height > 0) {
                     state.splitRatio = (e.touches[0].clientY - rect.top) / rect.height;
-                } else if (state.splitMode === 'vertical') {
+                } else if (state.splitMode === 'vertical' && rect.width > 0) {
                     state.splitRatio = (e.touches[0].clientX - rect.left) / rect.width;
                 }
                 applySplitRatio();
@@ -861,7 +1150,7 @@
             state.isResizingSplit = false;
         });
 
-        // Splitter drag initiation
+        // Split divider drag handlers
         els.splitter.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
             state.isResizingSplit = true;
@@ -871,12 +1160,12 @@
             state.isResizingSplit = true;
         }, { passive: true });
 
-        // --- Toolbar Button Listeners ---
+        // --- Toolbar Controls ---
         els.openBtn.addEventListener('click', () => els.fileInput.click());
         els.emptyOpenBtn.addEventListener('click', () => els.fileInput.click());
 
         els.fileInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
+            const file = e.target.files && e.target.files[0];
             loadPdfFile(file);
             e.target.value = '';
         });
@@ -900,6 +1189,13 @@
             }
         });
 
+        els.pageInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                els.pageInput.dispatchEvent(new Event('change'));
+                els.pageInput.blur();
+            }
+        });
+
         els.zoomInBtn.addEventListener('click', () => {
             const pane = getActivePane();
             setPaneZoom(state.activePaneIndex, pane.scale + state.scaleStep);
@@ -919,8 +1215,15 @@
 
         els.handToolBtn.addEventListener('click', toggleHandTool);
 
-        // Initialize UI controls
-        updateControls();
+        // Safe initial startup
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                updateControls();
+                ensurePdfJsLoaded();
+            } catch (err) {
+                console.error('Initialization error:', err);
+            }
+        });
     </script>
 </body>
 </html>
