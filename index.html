@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PDF Viewer - Hand Tool, Sliding & Split View</title>
+    <!-- Tailwind CSS for clean, responsive UI styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- PDF.js library from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        /* Apply Inter font globally and disable overscroll bounce */
+        html, body {
+            font-family: 'Inter', sans-serif;
+            overscroll-behavior: none;
+        }
+
+        /* Custom subtle dark scrollbars for the PDF viewports */
+        .pdf-pane::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+        .pdf-pane::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        .pdf-pane::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 5px;
+            border: 2px solid #0f172a;
+        }
+        .pdf-pane::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Cursor states for the Hand Tool */
+        .cursor-hand-idle {
+            cursor: grab;
+        }
+        .cursor-hand-active {
+            cursor: grabbing !important;
+        }
+        .cursor-default-mode {
+            cursor: default;
+        }
+
+        /* Prevent accidental text/image selection while panning */
+        .pan-no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Prevent default touch scrolling inside panes when Hand Tool is active */
+        .touch-pan-disabled {
+            touch-action: none;
+        }
+
+        /* Active pane indicator */
+        .pane-active {
+            box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.75);
+        }
+        .pane-inactive {
+            box-shadow: inset 0 0 0 1px rgba(51, 65, 85, 0.6);
+        }
+
+        /* Split view divider styling */
+        .splitter-h {
+            height: 8px;
+            cursor: row-resize;
+            touch-action: none;
+        }
+        .splitter-v {
+            width: 8px;
+            cursor: col-resize;
+            touch-action: none;
+        }
+
+        /* Remove number input spinner arrows */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen flex flex-col overflow-hidden">
+
+    <!-- Top Navigation & Toolbar -->
+    <header class="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shrink-0 shadow-md">
+        
+        <!-- Left Section: Branding & Open PDF -->
+        <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-1.5 text-indigo-400 font-semibold tracking-tight text-sm">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                </svg>
+                <span class="hidden sm:inline text-slate-100">PDF Viewer</span>
+            </div>
+
+            <div class="h-5 w-px bg-slate-700 hidden sm:block"></div>
+
+            <!-- Hidden file input triggered by the Open PDF button -->
+            <input type="file" id="file-input" accept="application/pdf" class="hidden">
+            <button id="open-btn" type="button" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition shadow-sm cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                <span>Open PDF</span>
+            </button>
+
+            <span id="file-name" class="hidden lg:inline-block text-xs text-slate-400 truncate max-w-[160px]" title=""></span>
+        </div>
+
+        <!-- Center Section: Page Navigation (Editable Input) -->
+        <div class="flex items-center gap-1 bg-slate-800/80 border border-slate-700/80 rounded-lg p-1">
+            <button id="prev-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Previous Page / Pair">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path>
+                </svg>
+            </button>
+
+            <div class="flex items-center gap-1 px-1.5 text-xs font-medium text-slate-200">
+                <input id="page-input" type="number" min="1" value="1" disabled class="w-11 bg-slate-900/90 border border-slate-700 rounded px-1.5 py-0.5 text-center text-xs text-slate-100 focus:outline-none focus:border-indigo-500 disabled:opacity-40">
+                <span class="text-slate-500">/</span>
+                <span id="page-count" class="text-slate-400 min-w-[18px] text-center">-</span>
+            </div>
+
+            <button id="next-page" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Next Page / Pair">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Right Section: Zoom, View Mode, Split View & Hand Tool -->
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <!-- Zoom Controls -->
+            <div class="flex items-center gap-0.5 bg-slate-800/80 border border-slate-700/80 rounded-lg p-1">
+                <button id="zoom-out" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Zoom Out (Active Pane)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"></path>
+                    </svg>
+                </button>
+                <span id="zoom-level" class="text-xs font-medium text-slate-200 min-w-[44px] text-center">100%</span>
+                <button id="zoom-in" type="button" disabled class="p-1.5 rounded-md text-slate-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition" title="Zoom In (Active Pane)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- View Mode Toggle: Single Continuous vs 2-Page Sliding -->
+            <div class="flex items-center bg-slate-800/80 border border-slate-700/80 rounded-lg p-0.5 text-xs">
+                <button id="mode-single-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="Single Page (Continuous Scroll)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="6" y="3" width="12" height="18" rx="2"></rect>
+                    </svg>
+                    <span class="hidden md:inline">Single</span>
+                </button>
+                <button id="mode-sliding-btn" type="button" disabled class="flex items-center gap-1 px-2 py-1 rounded-md font-medium transition text-slate-400 hover:text-slate-200 border border-transparent disabled:opacity-40 cursor-pointer" title="2-Page Sliding View (Continuous: [1|2] → [2|3])">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="2.5" y="4" width="8.5" height="16" rx="1.5"></rect>
+                        <rect x="13" y="4" width="8.5" height="16" rx="1.5"></rect>
+                    </svg>
+                    <span class="hidden md:inline">2-Page Slide</span>
+                </button>
+            </div>
+
+            <!-- Split View Controls (Foxit Reader style) -->
+            <div class="flex items-center bg-slate-800/80 border border-slate-700/80 rounded-lg p-0.5 text-xs">
+                <button id="split-none-btn" type="button" disabled class="px-2 py-1 rounded-md font-medium transition bg-indigo-600/25 text-indigo-300 border border-indigo-500/60 disabled:opacity-40 cursor-pointer" title="No Split (Single Pane)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                    </svg>
+                </button>
+                <button id="split-h-btn" type="button" disabled class="px-2 py-1 rounded-md font-medium transition text-slate-400 hover:text-slate-200 border border-transparent disabled:opacity-40 cursor-pointer" title="Horizontal Split (Top / Bottom)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                    </svg>
+                </button>
+                <button id="split-v-btn" type="button" disabled class="px-2 py-1 rounded-md font-medium transition text-slate-400 hover:text-slate-200 border border-transparent disabled:opacity-40 cursor-pointer" title="Vertical Split (Left / Right)">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                        <line x1="12" y1="4" x2="12" y2="20"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Hand Tool Toggle Button (Active by default) -->
+            <button id="hand-tool-btn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition bg-indigo-600/20 border-indigo-500 text-indigo-300 shadow-sm cursor-pointer" title="Toggle Hand Tool (Pan/Grab)">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
+                </svg>
+                <span class="hidden sm:inline">Hand</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main id="workspace" class="flex-1 relative overflow-hidden bg-slate-950 flex flex-col">
+
+        <!-- Empty State / Welcome Prompt -->
+        <div id="empty-state" class="m-auto flex flex-col items-center justify-center text-center max-w-md p-8 rounded-2xl bg-slate-900/70 border border-slate-800 shadow-xl">
+            <div class="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-5">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                </svg>
+            </div>
+            <h1 class="text-lg sm:text-xl font-semibold text-slate-100 mb-2">Open a PDF Document</h1>
+            <p class="text-sm text-slate-400 mb-6 leading-relaxed">
+                View PDFs with the active <span class="text-indigo-300 font-medium">Hand Tool</span>, <span class="text-indigo-300 font-medium">Continuous Scroll</span>, <span class="text-indigo-300 font-medium">2-Page Sliding View</span>, and Foxit-style <span class="text-indigo-300 font-medium">Split Panes</span>.
+            </p>
+            <button id="empty-open-btn" type="button" class="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition shadow-md cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                <span>Choose PDF File</span>
+            </button>
+        </div>
+
+        <!-- Split Container (Hidden until a PDF is loaded) -->
+        <div id="split-container" class="hidden flex-1 w-full h-full flex flex-col overflow-hidden">
+            <!-- Primary Pane -->
+            <div id="pane-0" data-pane-index="0" class="pdf-pane relative overflow-auto bg-slate-950 p-4 sm:p-6 cursor-hand-idle touch-pan-disabled pane-active" style="flex: 1 1 100%; min-width: 100px; min-height: 100px;">
+                <div class="pane-content flex flex-col items-center gap-5 min-w-max mx-auto"></div>
+            </div>
+
+            <!-- Draggable Splitter Divider -->
+            <div id="splitter" class="hidden shrink-0 bg-slate-800 hover:bg-indigo-500/80 active:bg-indigo-500 transition-colors flex items-center justify-center z-10">
+                <div id="splitter-grip" class="rounded-full bg-slate-500/80"></div>
+            </div>
+
+            <!-- Secondary Pane (Visible in Split View) -->
+            <div id="pane-1" data-pane-index="1" class="pdf-pane hidden relative overflow-auto bg-slate-950 p-4 sm:p-6 cursor-hand-idle touch-pan-disabled pane-inactive" style="flex: 1 1 50%; min-width: 100px; min-height: 100px;">
+                <div class="pane-content flex flex-col items-center gap-5 min-w-max mx-auto"></div>
+            </div>
+        </div>
+
+        <!-- Loading Indicator Overlay -->
+        <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-30">
+            <div class="flex items-center gap-3 bg-slate-900 border border-slate-700 px-5 py-3 rounded-xl shadow-xl">
+                <div class="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+                <span class="text-sm font-medium text-slate-200">Loading PDF...</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- Non-blocking Error / Status Toast Message Box -->
+    <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-red-950/95 border border-red-700 text-red-100 text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-2xl z-50 flex items-center gap-2.5 max-w-[90vw]">
+        <svg class="w-4 h-4 text-red-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </svg>
+        <span id="toast-message"></span>
+    </div>
+
+    <script>
+        // Configure PDF.js worker source
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // Application State
+        const state = {
+            pdfDoc: null,
+            numPages: 0,
+            pageDimensions: [], // Base unscaled { width, height } for every page (1-indexed via array index + 1)
+            isHandToolActive: true,
+            splitMode: 'none', // 'none' | 'horizontal' | 'vertical'
+            activePaneIndex: 0,
+            splitRatio: 0.5, // Percentage for primary pane in split mode
+            minScale: 0.5,
+            maxScale: 4.0,
+            scaleStep: 0.25,
+            // Independent state per pane
+            panes: [
+                { el: null, contentEl: null, observer: null, pageNum: 1, scale: 1.0, viewMode: 'single', renderVersion: 0 },
+                { el: null, contentEl: null, observer: null, pageNum: 1, scale: 1.0, viewMode: 'single', renderVersion: 0 }
+            ],
+            // Panning state
+            isPanning: false,
+            panPaneIndex: 0,
+            panStartX: 0,
+            panStartY: 0,
+            scrollStartLeft: 0,
+            scrollStartTop: 0,
+            // Splitter dragging state
+            isResizingSplit: false
+        };
+
+        // DOM References
+        const els = {
+            fileInput: document.getElementById('file-input'),
+            openBtn: document.getElementById('open-btn'),
+            emptyOpenBtn: document.getElementById('empty-open-btn'),
+            fileName: document.getElementById('file-name'),
+            prevBtn: document.getElementById('prev-page'),
+            nextBtn: document.getElementById('next-page'),
+            pageInput: document.getElementById('page-input'),
+            pageCount: document.getElementById('page-count'),
+            zoomOutBtn: document.getElementById('zoom-out'),
+            zoomInBtn: document.getElementById('zoom-in'),
+            zoomLevel: document.getElementById('zoom-level'),
+            modeSingleBtn: document.getElementById('mode-single-btn'),
+            modeSlidingBtn: document.getElementById('mode-sliding-btn'),
+            splitNoneBtn: document.getElementById('split-none-btn'),
+            splitHBtn: document.getElementById('split-h-btn'),
+            splitVBtn: document.getElementById('split-v-btn'),
+            handToolBtn: document.getElementById('hand-tool-btn'),
+            emptyState: document.getElementById('empty-state'),
+            splitContainer: document.getElementById('split-container'),
+            splitter: document.getElementById('splitter'),
+            splitterGrip: document.getElementById('splitter-grip'),
+            loadingOverlay: document.getElementById('loading-overlay'),
+            toastBox: document.getElementById('toast-box'),
+            toastMessage: document.getElementById('toast-message')
+        };
+
+        state.panes[0].el = document.getElementById('pane-0');
+        state.panes[0].contentEl = state.panes[0].el.querySelector('.pane-content');
+        state.panes[1].el = document.getElementById('pane-1');
+        state.panes[1].contentEl = state.panes[1].el.querySelector('.pane-content');
+
+        let toastTimer = null;
+
+        /**
+         * Displays a temporary non-blocking toast message.
+         */
+        function showToast(message) {
+            els.toastMessage.textContent = message;
+            els.toastBox.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                els.toastBox.classList.add('hidden');
+            }, 4000);
+        }
+
+        /**
+         * Returns the active pane state object.
+         */
+        function getActivePane() {
+            return state.panes[state.activePaneIndex];
+        }
+
+        /**
+         * Sets the active pane and updates visual border indicators & toolbar readouts.
+         */
+        function setActivePane(index) {
+            if (state.splitMode === 'none' && index === 1) return;
+            state.activePaneIndex = index;
+
+            state.panes.forEach((pane, idx) => {
+                if (idx === index) {
+                    pane.el.classList.add('pane-active');
+                    pane.el.classList.remove('pane-inactive');
+                } else {
+                    pane.el.classList.remove('pane-active');
+                    pane.el.classList.add('pane-inactive');
+                }
+            });
+
+            updateControls();
+        }
+
+        /**
+         * Helper to toggle active styling on segmented buttons.
+         */
+        function setButtonActive(btn, isActive) {
+            if (isActive) {
+                btn.classList.add('bg-indigo-600/25', 'text-indigo-300', 'border-indigo-500/60');
+                btn.classList.remove('text-slate-400', 'border-transparent');
+            } else {
+                btn.classList.remove('bg-indigo-600/25', 'text-indigo-300', 'border-indigo-500/60');
+                btn.classList.add('text-slate-400', 'border-transparent');
+            }
+        }
+
+        /**
+         * Updates toolbar buttons, page input, zoom readout, view mode, and split view state.
+         */
+        function updateControls() {
+            const hasDoc = Boolean(state.pdfDoc);
+            const active = getActivePane();
+
+            els.pageInput.disabled = !hasDoc;
+            els.prevBtn.disabled = !hasDoc || active.pageNum <= 1;
+            const maxRowPage = (active.viewMode === 'sliding' && state.numPages > 1)
+                ? state.numPages - 1
+                : state.numPages;
+            els.nextBtn.disabled = !hasDoc || active.pageNum >= maxRowPage;
+
+            els.pageInput.value = hasDoc ? active.pageNum : '';
+            els.pageInput.max = hasDoc ? state.numPages : 1;
+            els.pageCount.textContent = hasDoc ? state.numPages : '-';
+
+            els.zoomLevel.textContent = `${Math.round(active.scale * 100)}%`;
+            els.zoomOutBtn.disabled = !hasDoc || active.scale <= state.minScale;
+            els.zoomInBtn.disabled = !hasDoc || active.scale >= state.maxScale;
+
+            els.modeSingleBtn.disabled = !hasDoc;
+            els.modeSlidingBtn.disabled = !hasDoc;
+            els.splitNoneBtn.disabled = !hasDoc;
+            els.splitHBtn.disabled = !hasDoc;
+            els.splitVBtn.disabled = !hasDoc;
+
+            setButtonActive(els.modeSingleBtn, active.viewMode === 'single');
+            setButtonActive(els.modeSlidingBtn, active.viewMode === 'sliding');
+
+            setButtonActive(els.splitNoneBtn, state.splitMode === 'none');
+            setButtonActive(els.splitHBtn, state.splitMode === 'horizontal');
+            setButtonActive(els.splitVBtn, state.splitMode === 'vertical');
+        }
+
+        /**
+         * Builds the DOM placeholders for all pages (Single Continuous) or sliding pairs
+         * (2-Page Sliding Continuous: [1|2], [2|3], [3|4]...) inside a given pane,
+         * and attaches an IntersectionObserver for lazy high-DPI rendering.
+         */
+        function buildPaneLayout(paneIndex) {
+            const pane = state.panes[paneIndex];
+            if (!state.pdfDoc) return;
+
+            // Cancel previous observer and bump version to invalidate in-flight renders
+            if (pane.observer) {
+                pane.observer.disconnect();
+                pane.observer = null;
+            }
+            pane.renderVersion += 1;
+            const currentVersion = pane.renderVersion;
+
+            pane.contentEl.innerHTML = '';
+
+            // Determine rows to render
+            const rows = [];
+            if (pane.viewMode === 'sliding' && state.numPages > 1) {
+                // Sliding pairs: [1|2], [2|3], ..., [N-1|N]
+                for (let i = 1; i < state.numPages; i++) {
+                    rows.push([i, i + 1]);
+                }
+            } else {
+                // Single page continuous stack: [1], [2], ..., [N]
+                for (let i = 1; i <= state.numPages; i++) {
+                    rows.push([i]);
+                }
+            }
+
+            const fragment = document.createDocumentFragment();
+
+            rows.forEach((pagesInRow) => {
+                const primaryPageNum = pagesInRow[0];
+                const rowEl = document.createElement('div');
+                rowEl.className = 'pdf-row flex items-start justify-center gap-4 shrink-0';
+                rowEl.dataset.rowPage = primaryPageNum;
+
+                pagesInRow.forEach((pNum) => {
+                    const dim = state.pageDimensions[pNum - 1] || { width: 612, height: 792 };
+                    const w = Math.floor(dim.width * pane.scale);
+                    const h = Math.floor(dim.height * pane.scale);
+
+                    const pageCard = document.createElement('div');
+                    pageCard.className = 'pdf-page-slot relative bg-white shadow-2xl rounded-sm overflow-hidden ring-1 ring-slate-800 shrink-0 flex items-center justify-center';
+                    pageCard.dataset.pageNum = pNum;
+                    pageCard.dataset.rendered = 'false';
+                    pageCard.style.width = `${w}px`;
+                    pageCard.style.height = `${h}px`;
+
+                    // Subtle badge showing page number
+                    const badge = document.createElement('span');
+                    badge.className = 'absolute top-2 left-2 bg-slate-900/75 text-slate-200 text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none z-10';
+                    badge.textContent = pNum;
+                    pageCard.appendChild(badge);
+
+                    // Canvas element (rendered lazily)
+                    const canvas = document.createElement('canvas');
+                    canvas.className = 'block w-full h-full';
+                    pageCard.appendChild(canvas);
+
+                    rowEl.appendChild(pageCard);
+                });
+
+                fragment.appendChild(rowEl);
+            });
+
+            pane.contentEl.appendChild(fragment);
+
+            // Lazy-render pages as they approach the pane viewport
+            pane.observer = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    if (entry.isIntersecting) {
+                        const slot = entry.target;
+                        if (slot.dataset.rendered === 'false') {
+                            renderPageSlot(paneIndex, slot, currentVersion);
+                        }
+                    }
+                });
+            }, {
+                root: pane.el,
+                rootMargin: '400px 200px',
+                threshold: 0.01
+            });
+
+            pane.contentEl.querySelectorAll('.pdf-page-slot').forEach((slot) => {
+                pane.observer.observe(slot);
+            });
+        }
+
+        /**
+         * Renders a single PDF page onto a slot's canvas at high DPI.
+         */
+        function renderPageSlot(paneIndex, slot, expectedVersion) {
+            const pane = state.panes[paneIndex];
+            if (!state.pdfDoc || pane.renderVersion !== expectedVersion) return;
+
+            const pageNum = parseInt(slot.dataset.pageNum, 10);
+            const canvas = slot.querySelector('canvas');
+            if (!canvas) return;
+
+            slot.dataset.rendered = 'loading';
+
+            state.pdfDoc.getPage(pageNum).then((page) => {
+                if (pane.renderVersion !== expectedVersion) return;
+
+                const outputScale = window.devicePixelRatio || 1;
+                const viewport = page.getViewport({ scale: pane.scale });
+
+                canvas.width = Math.floor(viewport.width * outputScale);
+                canvas.height = Math.floor(viewport.height * outputScale);
+                canvas.style.width = `${Math.floor(viewport.width)}px`;
+                canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+                const ctx = canvas.getContext('2d');
+                const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+
+                return page.render({ canvasContext: ctx, transform, viewport }).promise.then(() => {
+                    if (pane.renderVersion === expectedVersion) {
+                        slot.dataset.rendered = 'true';
+                    }
+                });
+            }).catch((err) => {
+                if (pane.renderVersion === expectedVersion) {
+                    slot.dataset.rendered = 'false';
+                }
+                console.error(`Error rendering page ${pageNum}:`, err);
+            });
+        }
+
+        /**
+         * Smoothly scrolls a pane to a specific page (or sliding row starting at that page).
+         */
+        function scrollPaneToPage(paneIndex, targetPageNum) {
+            const pane = state.panes[paneIndex];
+            if (!state.pdfDoc) return;
+
+            const maxRowPage = (pane.viewMode === 'sliding' && state.numPages > 1)
+                ? state.numPages - 1
+                : state.numPages;
+            const clamped = Math.max(1, Math.min(maxRowPage, targetPageNum));
+            pane.pageNum = clamped;
+
+            const rowEl = pane.contentEl.querySelector(`.pdf-row[data-row-page="${clamped}"]`);
+            if (rowEl) {
+                pane.el.scrollTo({
+                    top: rowEl.offsetTop - 16,
+                    behavior: 'smooth'
+                });
+            }
+
+            if (paneIndex === state.activePaneIndex) {
+                updateControls();
+            }
+        }
+
+        /**
+         * Tracks which page row is currently closest to the top of a pane during scrolling.
+         */
+        function syncCurrentPageFromScroll(paneIndex) {
+            const pane = state.panes[paneIndex];
+            if (!state.pdfDoc) return;
+
+            const rows = pane.contentEl.querySelectorAll('.pdf-row');
+            if (!rows.length) return;
+
+            const viewMid = pane.el.scrollTop + Math.min(180, pane.el.clientHeight * 0.35);
+            let current = 1;
+
+            for (const row of rows) {
+                if (row.offsetTop <= viewMid) {
+                    current = parseInt(row.dataset.rowPage, 10);
+                } else {
+                    break;
+                }
+            }
+
+            if (pane.pageNum !== current) {
+                pane.pageNum = current;
+                if (paneIndex === state.activePaneIndex) {
+                    updateControls();
+                }
+            }
+        }
+
+        /**
+         * Changes the zoom level of the active pane while preserving its approximate scroll position.
+         */
+        function setPaneZoom(paneIndex, newScale) {
+            const pane = state.panes[paneIndex];
+            if (!state.pdfDoc) return;
+
+            const clamped = Math.max(state.minScale, Math.min(state.maxScale, +newScale.toFixed(2)));
+            if (clamped === pane.scale) return;
+
+            // Preserve relative scroll position
+            const prevScrollRatioY = pane.el.scrollHeight > 0 ? pane.el.scrollTop / pane.el.scrollHeight : 0;
+            const prevScrollRatioX = pane.el.scrollWidth > 0 ? pane.el.scrollLeft / pane.el.scrollWidth : 0;
+
+            pane.scale = clamped;
+            buildPaneLayout(paneIndex);
+
+            requestAnimationFrame(() => {
+                pane.el.scrollTop = prevScrollRatioY * pane.el.scrollHeight;
+                pane.el.scrollLeft = prevScrollRatioX * pane.el.scrollWidth;
+            });
+
+            updateControls();
+        }
+
+        /**
+         * Switches the view mode ('single' or 'sliding') for the active pane.
+         */
+        function setActivePaneViewMode(mode) {
+            if (!state.pdfDoc) return;
+            const pane = getActivePane();
+            if (pane.viewMode === mode) return;
+
+            const currentPage = pane.pageNum;
+            pane.viewMode = mode;
+            buildPaneLayout(state.activePaneIndex);
+            scrollPaneToPage(state.activePaneIndex, currentPage);
+            updateControls();
+        }
+
+        /**
+         * Applies Split View layout ('none', 'horizontal', 'vertical').
+         */
+        function setSplitMode(mode) {
+            if (!state.pdfDoc) return;
+            state.splitMode = mode;
+
+            const pane0 = state.panes[0].el;
+            const pane1 = state.panes[1].el;
+
+            if (mode === 'none') {
+                els.splitContainer.classList.remove('flex-row');
+                els.splitContainer.classList.add('flex-col');
+                els.splitter.classList.add('hidden');
+                pane1.classList.add('hidden');
+                pane0.style.flex = '1 1 100%';
+                setActivePane(0);
+            } else {
+                const isHorizontal = mode === 'horizontal';
+                els.splitContainer.classList.toggle('flex-col', isHorizontal);
+                els.splitContainer.classList.toggle('flex-row', !isHorizontal);
+
+                els.splitter.classList.remove('hidden', 'splitter-h', 'splitter-v');
+                els.splitter.classList.add(isHorizontal ? 'splitter-h' : 'splitter-v');
+                els.splitterGrip.className = isHorizontal
+                    ? 'w-10 h-1 rounded-full bg-slate-500/80'
+                    : 'w-1 h-10 rounded-full bg-slate-500/80';
+
+                const wasHidden = pane1.classList.contains('hidden');
+                pane1.classList.remove('hidden');
+
+                applySplitRatio();
+
+                if (wasHidden) {
+                    // Sync secondary pane initially to primary pane's mode & scale
+                    state.panes[1].scale = state.panes[0].scale;
+                    state.panes[1].viewMode = state.panes[0].viewMode;
+                    state.panes[1].pageNum = state.panes[0].pageNum;
+                    buildPaneLayout(1);
+                }
+            }
+
+            updateControls();
+        }
+
+        function applySplitRatio() {
+            const pct = Math.max(0.15, Math.min(0.85, state.splitRatio)) * 100;
+            state.panes[0].el.style.flex = `0 0 ${pct}%`;
+            state.panes[1].el.style.flex = '1 1 0%';
+        }
+
+        /**
+         * Loads a local PDF file using FileReader and PDF.js.
+         */
+        function loadPdfFile(file) {
+            if (!file) return;
+            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+                showToast('Please select a valid PDF file.');
+                return;
+            }
+
+            els.loadingOverlay.classList.remove('hidden');
+            els.fileName.textContent = file.name;
+            els.fileName.title = file.name;
+
+            const fileReader = new FileReader();
+            fileReader.onload = function () {
+                const typedArray = new Uint8Array(this.result);
+                pdfjsLib.getDocument({ data: typedArray }).promise.then(async (pdfDoc) => {
+                    state.pdfDoc = pdfDoc;
+                    state.numPages = pdfDoc.numPages;
+
+                    // Pre-fetch base page dimensions for accurate placeholder sizing
+                    const dims = [];
+                    for (let i = 1; i <= pdfDoc.numPages; i++) {
+                        const page = await pdfDoc.getPage(i);
+                        const vp = page.getViewport({ scale: 1.0 });
+                        dims.push({ width: vp.width, height: vp.height });
+                    }
+                    state.pageDimensions = dims;
+
+                    // Reset panes
+                    state.panes.forEach((p) => {
+                        p.pageNum = 1;
+                        p.scale = 1.0;
+                    });
+
+                    els.emptyState.classList.add('hidden');
+                    els.splitContainer.classList.remove('hidden');
+                    els.loadingOverlay.classList.add('hidden');
+
+                    buildPaneLayout(0);
+                    if (state.splitMode !== 'none') {
+                        buildPaneLayout(1);
+                    }
+                    setActivePane(0);
+                    updateControls();
+                }).catch((err) => {
+                    els.loadingOverlay.classList.add('hidden');
+                    console.error('Error loading PDF:', err);
+                    showToast('Unable to open this PDF file. It may be corrupted or password-protected.');
+                });
+            };
+
+            fileReader.onerror = function () {
+                els.loadingOverlay.classList.add('hidden');
+                showToast('Error reading the selected file.');
+            };
+
+            fileReader.readAsArrayBuffer(file);
+        }
+
+        /**
+         * Toggles Hand Tool across all panes.
+         */
+        function toggleHandTool() {
+            state.isHandToolActive = !state.isHandToolActive;
+
+            if (state.isHandToolActive) {
+                els.handToolBtn.classList.add('bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300');
+                els.handToolBtn.classList.remove('bg-slate-800', 'border-slate-700', 'text-slate-400');
+                state.panes.forEach((p) => {
+                    p.el.classList.add('cursor-hand-idle', 'touch-pan-disabled');
+                    p.el.classList.remove('cursor-default-mode');
+                });
+            } else {
+                els.handToolBtn.classList.remove('bg-indigo-600/20', 'border-indigo-500', 'text-indigo-300');
+                els.handToolBtn.classList.add('bg-slate-800', 'border-slate-700', 'text-slate-400');
+                state.panes.forEach((p) => {
+                    p.el.classList.remove('cursor-hand-idle', 'cursor-hand-active', 'touch-pan-disabled');
+                    p.el.classList.add('cursor-default-mode');
+                });
+            }
+        }
+
+        // --- Hand Tool Panning & Active Pane Events ---
+        state.panes.forEach((pane, idx) => {
+            pane.el.addEventListener('scroll', () => syncCurrentPageFromScroll(idx), { passive: true });
+
+            pane.el.addEventListener('mousedown', (e) => {
+                setActivePane(idx);
+                if (!state.isHandToolActive || !state.pdfDoc || e.button !== 0) return;
+                state.isPanning = true;
+                state.panPaneIndex = idx;
+                state.panStartX = e.clientX;
+                state.panStartY = e.clientY;
+                state.scrollStartLeft = pane.el.scrollLeft;
+                state.scrollStartTop = pane.el.scrollTop;
+                pane.el.classList.add('cursor-hand-active', 'pan-no-select');
+            });
+
+            pane.el.addEventListener('touchstart', (e) => {
+                setActivePane(idx);
+                if (!state.isHandToolActive || !state.pdfDoc || e.touches.length !== 1) return;
+                state.isPanning = true;
+                state.panPaneIndex = idx;
+                state.panStartX = e.touches[0].clientX;
+                state.panStartY = e.touches[0].clientY;
+                state.scrollStartLeft = pane.el.scrollLeft;
+                state.scrollStartTop = pane.el.scrollTop;
+            }, { passive: true });
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (state.isResizingSplit) {
+                const rect = els.splitContainer.getBoundingClientRect();
+                if (state.splitMode === 'horizontal') {
+                    state.splitRatio = (e.clientY - rect.top) / rect.height;
+                } else if (state.splitMode === 'vertical') {
+                    state.splitRatio = (e.clientX - rect.left) / rect.width;
+                }
+                applySplitRatio();
+                return;
+            }
+
+            if (!state.isPanning) return;
+            e.preventDefault();
+            const pane = state.panes[state.panPaneIndex];
+            pane.el.scrollLeft = state.scrollStartLeft - (e.clientX - state.panStartX);
+            pane.el.scrollTop = state.scrollStartTop - (e.clientY - state.panStartY);
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (state.isResizingSplit) {
+                state.isResizingSplit = false;
+                document.body.classList.remove('pan-no-select');
+            }
+            if (state.isPanning) {
+                state.isPanning = false;
+                state.panes[state.panPaneIndex].el.classList.remove('cursor-hand-active', 'pan-no-select');
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (state.isResizingSplit && e.touches.length === 1) {
+                e.preventDefault();
+                const rect = els.splitContainer.getBoundingClientRect();
+                if (state.splitMode === 'horizontal') {
+                    state.splitRatio = (e.touches[0].clientY - rect.top) / rect.height;
+                } else if (state.splitMode === 'vertical') {
+                    state.splitRatio = (e.touches[0].clientX - rect.left) / rect.width;
+                }
+                applySplitRatio();
+                return;
+            }
+
+            if (!state.isPanning || e.touches.length !== 1) return;
+            e.preventDefault();
+            const pane = state.panes[state.panPaneIndex];
+            pane.el.scrollLeft = state.scrollStartLeft - (e.touches[0].clientX - state.panStartX);
+            pane.el.scrollTop = state.scrollStartTop - (e.touches[0].clientY - state.panStartY);
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => {
+            state.isPanning = false;
+            state.isResizingSplit = false;
+        });
+
+        // Splitter drag initiation
+        els.splitter.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            state.isResizingSplit = true;
+            document.body.classList.add('pan-no-select');
+        });
+        els.splitter.addEventListener('touchstart', () => {
+            state.isResizingSplit = true;
+        }, { passive: true });
+
+        // --- Toolbar Button Listeners ---
+        els.openBtn.addEventListener('click', () => els.fileInput.click());
+        els.emptyOpenBtn.addEventListener('click', () => els.fileInput.click());
+
+        els.fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            loadPdfFile(file);
+            e.target.value = '';
+        });
+
+        els.prevBtn.addEventListener('click', () => {
+            const pane = getActivePane();
+            scrollPaneToPage(state.activePaneIndex, pane.pageNum - 1);
+        });
+
+        els.nextBtn.addEventListener('click', () => {
+            const pane = getActivePane();
+            scrollPaneToPage(state.activePaneIndex, pane.pageNum + 1);
+        });
+
+        els.pageInput.addEventListener('change', () => {
+            const val = parseInt(els.pageInput.value, 10);
+            if (!isNaN(val)) {
+                scrollPaneToPage(state.activePaneIndex, val);
+            } else {
+                updateControls();
+            }
+        });
+
+        els.zoomInBtn.addEventListener('click', () => {
+            const pane = getActivePane();
+            setPaneZoom(state.activePaneIndex, pane.scale + state.scaleStep);
+        });
+
+        els.zoomOutBtn.addEventListener('click', () => {
+            const pane = getActivePane();
+            setPaneZoom(state.activePaneIndex, pane.scale - state.scaleStep);
+        });
+
+        els.modeSingleBtn.addEventListener('click', () => setActivePaneViewMode('single'));
+        els.modeSlidingBtn.addEventListener('click', () => setActivePaneViewMode('sliding'));
+
+        els.splitNoneBtn.addEventListener('click', () => setSplitMode('none'));
+        els.splitHBtn.addEventListener('click', () => setSplitMode('horizontal'));
+        els.splitVBtn.addEventListener('click', () => setSplitMode('vertical'));
+
+        els.handToolBtn.addEventListener('click', toggleHandTool);
+
+        // Initialize UI controls
+        updateControls();
+    </script>
+</body>
+</html>
